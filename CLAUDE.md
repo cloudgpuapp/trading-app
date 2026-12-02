@@ -5,8 +5,7 @@ Guidance for Claude Code (and other coding agents) working in this repo.
 ## Purpose
 
 A Node.js trading bot. It reads market data from Deribit (BTC futures, via
-`deribit-v2-ws-gitchrisqueen`) or TD Ameritrade (USD futures, via
-`@gitchrisqueen/tdameritrade-api-js-client`), applies the strategy in `src/tradinglogic.js`, and
+`deribit-v2-ws-gitchrisqueen`), applies the strategy in `src/tradinglogic.js`, and
 serves a TradingView chart through UDF-compatible datafeeds. The strategy itself is documented
 in `wiki/TradingStrategyDoc.md`.
 
@@ -29,11 +28,10 @@ npm run startlocal        # node --watch with dotenv; logic type from package.js
 npm run build && npm start
 ```
 
-The logic type (`tda`, `deribit` or `none`) comes from `process.argv[2]`, then `LOGIC_TYPE`, and
+The logic type (`deribit` or `none`) comes from `process.argv[2]`, then `LOGIC_TYPE`, and
 defaults to `none`. Credentials and host settings are read from environment variables in
 `config.js` (`DERIBIT_API_URL`, `DERIBIT_API_KEY`, `DERIBIT_API_SECRET`,
-`TD_AMERITRADE_APP_KEY`, `TD_AMERITRADE_AUTH_CODE`, `TD_AMERITRADE_REFRESH_TOKEN`, `PORT`,
-`HOST`). Keep them in a local `.env`; never commit real values.
+`PORT`, `HOST`). Keep them in a local `.env`; never commit real values.
 
 ## Running tests
 
@@ -49,7 +47,7 @@ npm run testintdebug      # integration tests only (*.int.test.js)
 ## Conventions
 
 - Unit tests are `__tests__/<module>.unit.test.js`; integration tests are `*.int.test.js`.
-- Exchange-specific code lives in its own module (`src/deribit.js`, `src/tdameritrade.js`) behind
+- Exchange-specific code lives in its own module (`src/deribit.js`) behind
   the data-connector interface in `src/interfaces/`; UDF adapters live under `src/udf/<exchange>/`.
 - CI: `.github/workflows/tradingapp_workflow.yml` runs `npm ci`, `npm run build` and `npm test` on Node 22
   and uploads coverage to Codecov. It skips docs-only changes (`*.md`, `docs/**`, `wiki/**`).
@@ -57,3 +55,13 @@ npm run testintdebug      # integration tests only (*.int.test.js)
   `*.js` change, and pushes it only from `master` or a `v*` tag. Both cancel superseded PR runs.
 - Jest mocks chalk (ESM-only) in `__mocks__/chalk.js`. Integration tests (`*.int.test.js`) skip unless
   `DERIBIT_TEST_KEY` and `DERIBIT_TEST_SECRET` are set. Coverage floors are per file in `jest.config.js`.
+
+## graft code index and caveman style (optional tooling)
+
+- graft is a code-graph index exposed as an MCP server (`.mcp.json`), a skill (`.claude/skills/graft/`), hooks and a status line (`.claude/settings.json`, `.claude/helpers/`). Package: `@nanonets/graft`. The project files were generated with version 0.23.0; other versions are not verified.
+- Install: `npm install -g @nanonets/graft`, then run `graft build` once in the repo. `graft build` creates the local `graft/` index, which is gitignored (`/graft/`) and never committed. Until it exists the skill is inert.
+- Without the CLI: the `graft` MCP server fails to start, the hooks and status line exit without doing anything (each command first checks that `graft` or `trail` is on PATH), and agents use normal Grep and Read.
+- Only these commands are pre-approved for Claude Code: `graft ask`, `graft grep`, `graft skeleton`, `graft callers`, `graft map`, `graft check`.
+- Opt out for yourself: override or disable the hooks and status line in `.claude/settings.local.json` (untracked), and decline the `graft` MCP server when Claude Code asks.
+- Remove everything: delete `.mcp.json`, `.claude/settings.json`, `.claude/helpers/`, `.claude/skills/graft/`, `.ignore`, the `/graft/` line in `.gitignore`, the caveman files (`.cursor/rules/caveman.mdc`, `.windsurf/rules/caveman.md`, `.clinerules/caveman.md`) and the blocks between `<!-- caveman-begin -->` and `<!-- caveman-end -->` in `AGENTS.md` and `.github/copilot-instructions.md` (delete those two files if nothing else is in them).
+- The caveman rules ask agents for terse replies. They do not apply to code, commits, PRs or docs.
