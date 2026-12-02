@@ -26,6 +26,7 @@ module.exports = {
     // An array of glob patterns indicating a set of files for which coverage information should be collected
     collectCoverageFrom: [
         "**/src/*.{js,jsx}",
+        "**/src/backtest/*.js",
         "**/src/backtest/holdout.js",
         "!**/node_modules/**",
         "!**/lib/**",
@@ -70,6 +71,18 @@ module.exports = {
             "branches": 95,
             "functions": 95,
             "lines": 95
+        },
+        "**/src/backtest/aggregator.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        "**/src/backtest/barstore.js": {
+            "statements": 99,
+            "branches": 97,
+            "functions": 99,
+            "lines": 99
         },
         "**/src/backtest/holdout.js": {
             "statements": 98,
