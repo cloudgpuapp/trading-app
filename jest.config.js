@@ -28,6 +28,7 @@ module.exports = {
         "**/src/*.{js,jsx}",
         "**/src/backtest/*.js",
         "**/src/backtest/holdout.js",
+        "**/src/backtest/simbroker.js",
         "!**/node_modules/**",
         "!**/lib/**",
         "!**/vendor/**",
@@ -102,6 +103,12 @@ module.exports = {
             "branches": 66,
             "functions": 52,
             "lines": 61
+        },
+        "**/src/backtest/simbroker.js": {
+            "statements": 98,
+            "branches": 95,
+            "functions": 99,
+            "lines": 98
         },
     },
 
