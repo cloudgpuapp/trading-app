@@ -49,6 +49,7 @@ and timeframes (see the `marketSetup` row below).
    | `marketSetup` | `spec` | `spec` (the instrument above for zones and orders, the preset above) or `legacy` (the setup before T25, for an A/B comparison: the Daily preset becomes `1D` / 180 / 60; only a backtest may run it). Recorded in the run's config and its hash |
    | `broker` | SimBroker defaults | `fillRule`, `penetrateTicks`, `slippageTicks`, `sameBarMode`, `restingGapFill`, `makerFee`, `takerFee`, `fundingRate8h` |
    | `startingEquityBTC` | 1 | Starting deposit |
+   | `freshnessRules` | `spec` | `spec` (freshness as visits to the zone, spec section 5) or `legacy` (the count before T20, for an A/B comparison; only a backtest may run it). Recorded in the run's config and its hash |
    | `sizingMode` | `spec` | `spec` (size from the stop distance, `riskPct` of the realised balance) or `legacy` (the sizing before T18, for an A/B comparison; only a backtest may run it). Recorded in the run's config and its hash |
    | `family` | required | Names the strategy variant for the trial ledger (`docs/eval-trials.md`). A label, not an engine setting: it is not in the normalised config or its hash |
    | `purpose` | empty | Free text for the trial ledger: why this run was made |
