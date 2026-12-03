@@ -174,6 +174,19 @@ module.exports = {
             "lines": 97
         },
         // trademanager: measured 92.06 / 89.79 / 85.29 / 92.27 (issue #121 added the repeat and fill-path tests)
+        // risklimits, livegate (T24, issue #69): measured 99.62 / 97.95 / 100 / 99.61 and 100 / 100 / 100 / 100
+        "**/src/engine/risklimits.js": {
+            "statements": 99,
+            "branches": 97,
+            "functions": 99,
+            "lines": 99
+        },
+        "**/src/engine/livegate.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
         "**/src/engine/trademanager.js": {
             "statements": 92,
             "branches": 89,
