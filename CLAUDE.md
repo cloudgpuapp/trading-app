@@ -58,7 +58,7 @@ npm run testintdebug      # integration tests only (*.int.test.js)
 
 ## graft code index and caveman style (optional tooling)
 
-- graft is a code-graph index. This repo adds a `graft` MCP server (`.mcp.json`) and a skill (`.claude/skills/graft/`). Package: `@nanonets/graft`; the skill text was written against version 0.23.0. Nothing runs automatically: there are no hooks and no status line, and nothing is pre-approved.
+- graft is a code-graph index. This repo adds a `graft` MCP server (`.mcp.json`) and a skill (`.claude/skills/graft/`). Package: `@nanonets/graft` (install is not version-pinned). Nothing runs automatically: there are no hooks and no status line, and nothing is pre-approved.
 - Install: `npm install -g @nanonets/graft`, then run `graft build` once in the repo. `graft build` creates the local `graft/` index, which is gitignored (`/graft/`) and never committed. Until it exists the skill is inert.
 - Without the CLI: the `graft` MCP server fails to start and agents use normal Grep and Read. With it, Claude Code starts `graft mcp` (the `graft` binary already on your PATH, no download) only when you approve the project MCP server, under your normal permission settings.
 - Opt out for yourself: decline the `graft` MCP server when Claude Code asks (or leave `graft` off PATH, or run `npm uninstall -g @nanonets/graft`). The skill then skips itself.
