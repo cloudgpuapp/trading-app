@@ -727,14 +727,23 @@ function summaryTable(trials) {
     });
 }
 
+// A spreadsheet runs a cell that starts with one of these as a formula (OWASP, CSV injection): = + - @, a tab, a CR.
+const FORMULA_START = /^[=+\-@\t\r]/;
+
 const csvCell = (v) => {
     if (v === null || v === undefined) return '';
     let text = String(v);
-    if (typeof v === 'string' && /^[=+\-@]/.test(text)) text = `'${text}`;
+    // A real number stays as it is (a negative mean_r must stay a number). Any other value is text to a spreadsheet,
+    // so a string, or an object or array that prints as text, gets a leading apostrophe before the quoting below.
+    if (typeof v !== 'number' && FORMULA_START.test(text)) text = `'${text}`;
     return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-/** The summary table as CSV text (the weekly series is left out: it is in the JSON form). */
+/**
+ * The summary table as CSV text (the weekly series is left out: it is in the JSON form). A text cell that starts
+ * with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'` so a spreadsheet shows it and does not run
+ * it; a program that reads the file back strips that one `'`.
+ */
 function tableToCsv(rows) {
     const lines = [TABLE_COLUMNS.join(',')];
     for (const row of rows) lines.push(TABLE_COLUMNS.map(c => csvCell(row[c])).join(','));
