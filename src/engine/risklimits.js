@@ -207,18 +207,62 @@ function fileStore(file, io = {}) {
                 return e.code === 'EPERM';
             }
         });
+        const wait = io.wait || ((ms) => {
+            const end = Date.now() + ms;
+            while (Date.now() < end) {
+                // bounded synchronous spin for rare empty-lock race
+            }
+        });
+        const readLockRaw = (target) => String(fsys.readFileSync(target, 'utf8')).trim();
+        const parseHolder = (raw) => parseInt(raw, 10);
+        const isLiveOther = (holder) => Number.isInteger(holder) && holder > 0 && holder !== pid && alive(holder);
+        const inUseError = (holder) => new Error(
+            `the risk state file ${resolved} is in use by process ${holder} (lock ${lockPath}); run one engine per state file`
+        );
         try {
             fsys.writeFileSync(lockPath, String(pid), {flag: 'wx', mode: 0o600});
         } catch (e) {
             if (e.code !== 'EEXIST') {
                 throw e;
             }
-            const holder = parseInt(String(fsys.readFileSync(lockPath, 'utf8')).trim(), 10);
-            if (Number.isInteger(holder) && holder > 0 && holder !== pid && alive(holder)) {
-                throw new Error(`the risk state file ${resolved} is in use by process ${holder}` +
-                    ` (lock ${lockPath}); run one engine per state file`);
+            let raw = readLockRaw(lockPath);
+            let holder = parseHolder(raw);
+            for (let attempt = 0; (!Number.isInteger(holder) || holder <= 0) && attempt < 3; attempt += 1) {
+                wait(10);
+                raw = readLockRaw(lockPath);
+                holder = parseHolder(raw);
             }
-            fsys.writeFileSync(lockPath, String(pid), {mode: 0o600});
+            if (isLiveOther(holder)) {
+                throw inUseError(holder);
+            }
+            const stalePath = `${lockPath}.stale.${pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+            try {
+                fsys.renameSync(lockPath, stalePath);
+            } catch (re) {
+                if (re.code === 'ENOENT') {
+                    throw new Error(`the risk state file ${resolved} lock ${lockPath} was already taken by another process`);
+                }
+                throw re;
+            }
+            const movedRaw = readLockRaw(stalePath);
+            const movedHolder = parseHolder(movedRaw);
+            if (movedRaw !== raw && isLiveOther(movedHolder)) {
+                fsys.renameSync(stalePath, lockPath);
+                throw inUseError(movedHolder);
+            }
+            try {
+                fsys.unlinkSync(stalePath);
+            } catch (ue) {
+                // already removed
+            }
+            try {
+                fsys.writeFileSync(lockPath, String(pid), {flag: 'wx', mode: 0o600});
+            } catch (we) {
+                if (we.code === 'EEXIST') {
+                    throw new Error(`the risk state file ${resolved} lock ${lockPath} was already taken by another process`);
+                }
+                throw we;
+            }
         }
         locked = true;
         held.add(lockPath);
