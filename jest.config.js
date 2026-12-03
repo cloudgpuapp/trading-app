@@ -26,6 +26,11 @@ module.exports = {
     // An array of glob patterns indicating a set of files for which coverage information should be collected
     collectCoverageFrom: [
         "**/src/*.{js,jsx}",
+        "**/src/metrics/**/*.{js,jsx}",
+        "**/src/backtest/*.js",
+        "**/src/backtest/holdout.js",
+        "**/src/backtest/simbroker.js",
+        "**/src/engine/*.js",
         "!**/node_modules/**",
         "!**/lib/**",
         "!**/vendor/**",
@@ -55,9 +60,104 @@ module.exports = {
 
     // An object that configures minimum threshold enforcement for coverage results
     // Per-file floors set just under measured coverage so regressions fail CI. No global
-    // threshold: Jest drops files matched below from it, and every remaining file (notably
-    // src/tradinglogic.js) has no tests yet. Add a global floor as tests land.
+    // threshold: Jest drops files matched below from it, and the remaining files have few tests.
+    // Add a global floor as tests land.
     coverageThreshold: {
+        // Characterisation suite (issue #52, docs/testing.md) plus the T10 event-queue tests (issue #55).
+        // T17 moved the rule and order code into src/engine/ and added delegate tests.
+        // Measured 95.27 / 91.3 / 95.83 / 95.17.
+        "**/src/tradinglogic.js": {
+            "statements": 95,
+            "branches": 91,
+            "functions": 95,
+            "lines": 95
+        },
+        // Engine modules split out of src/tradinglogic.js (T17, issue #62). Floors just under measured
+        // (statements / branches / functions / lines).
+        // candles: measured 100 / 100 / 100 / 100
+        "**/src/engine/candles.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // zones: measured 100 / 96 / 100 / 100
+        "**/src/engine/zones.js": {
+            "statements": 99,
+            "branches": 95,
+            "functions": 99,
+            "lines": 99
+        },
+        // freshness: measured 100 / 100 / 100 / 100
+        "**/src/engine/freshness.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // curve: measured 100 / 100 / 100 / 100
+        "**/src/engine/curve.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // trend: measured 100 / 100 / 100 / 100
+        "**/src/engine/trend.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // oddsenhancers: measured 100 / 87.5 / 100 / 100
+        "**/src/engine/oddsenhancers.js": {
+            "statements": 99,
+            "branches": 87,
+            "functions": 99,
+            "lines": 99
+        },
+        // matrix: measured 100 / 100 / 100 / 100
+        "**/src/engine/matrix.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // tradeplan: measured 100 / 100 / 100 / 100
+        "**/src/engine/tradeplan.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // sizing: measured 100 / 100 / 100 / 100
+        "**/src/engine/sizing.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // params: measured 100 / 100 / 100 / 100
+        "**/src/engine/params.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        // strategyengine: measured 94.89 / 83.33 / 100 / 94.79
+        "**/src/engine/strategyengine.js": {
+            "statements": 94,
+            "branches": 82,
+            "functions": 99,
+            "lines": 94
+        },
+        // trademanager: measured 88.22 / 85.04 / 81.81 / 88.55
+        "**/src/engine/trademanager.js": {
+            "statements": 88,
+            "branches": 85,
+            "functions": 81,
+            "lines": 88
+        },
         "**/src/utils.js": {
             "statements": 90,
             "branches": 70,
@@ -70,11 +170,61 @@ module.exports = {
             "functions": 95,
             "lines": 95
         },
+        "**/src/metrics/prmetrics.js": {
+            "statements": 98,
+            "branches": 95,
+            "functions": 98,
+            "lines": 98
+        },
+        "**/src/backtest/aggregator.js": {
+            "statements": 99,
+            "branches": 99,
+            "functions": 99,
+            "lines": 99
+        },
+        "**/src/backtest/barstore.js": {
+            "statements": 99,
+            "branches": 97,
+            "functions": 99,
+            "lines": 99
+        },
+        "**/src/backtest/holdout.js": {
+            "statements": 98,
+            "branches": 94,
+            "functions": 100,
+            "lines": 98
+        },
         "**/src/deribit.js": {
-            "statements": 30,
-            "branches": 20,
-            "functions": 30,
-            "lines": 30
+            "statements": 61,
+            "branches": 66,
+            "functions": 52,
+            "lines": 61
+        },
+        "**/src/backtest/simbroker.js": {
+            "statements": 98,
+            "branches": 95,
+            "functions": 99,
+            "lines": 98
+        },
+        // Historical connector and run loop (issue #57)
+        "**/src/backtest/historicalconnector.js": {
+            "statements": 99,
+            "branches": 88,
+            "functions": 99,
+            "lines": 99
+        },
+        "**/src/backtest/runner.js": {
+            "statements": 99,
+            "branches": 96,
+            "functions": 99,
+            "lines": 99
+        },
+        // Measured 100 / 97.77 / 100 / 100.
+        "**/src/backtest/instruments.js": {
+            "statements": 99,
+            "branches": 97,
+            "functions": 99,
+            "lines": 99
         },
     },
 
