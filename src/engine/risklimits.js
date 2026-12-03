@@ -207,62 +207,91 @@ function fileStore(file, io = {}) {
                 return e.code === 'EPERM';
             }
         });
-        const wait = io.wait || ((ms) => {
-            const end = Date.now() + ms;
-            while (Date.now() < end) {
-                // bounded synchronous spin for rare empty-lock race
+        const sleep = io.wait || ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+        const tag = `${pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+        const removeQuietly = (target) => {
+            try {
+                fsys.unlinkSync(target);
+            } catch (e) {
+                // already gone
             }
-        });
-        const readLockRaw = (target) => String(fsys.readFileSync(target, 'utf8')).trim();
-        const parseHolder = (raw) => parseInt(raw, 10);
-        const isLiveOther = (holder) => Number.isInteger(holder) && holder > 0 && holder !== pid && alive(holder);
-        const inUseError = (holder) => new Error(
-            `the risk state file ${resolved} is in use by process ${holder} (lock ${lockPath}); run one engine per state file`
-        );
-        try {
-            fsys.writeFileSync(lockPath, String(pid), {flag: 'wx', mode: 0o600});
-        } catch (e) {
-            if (e.code !== 'EEXIST') {
+        };
+        // Creates `target` holding this pid, or returns false when it exists. The pid is written to a private file
+        // first and hard-linked to `target`; link fails with EEXIST when `target` exists, so exactly one process
+        // creates it, and it is never seen empty or half written.
+        const publish = (target) => {
+            const tmp = `${target}.${tag}.tmp`;
+            fsys.writeFileSync(tmp, String(pid), {flag: 'wx', mode: 0o600});
+            try {
+                fsys.linkSync(tmp, target);
+                return true;
+            } catch (e) {
+                if (e.code === 'EEXIST') {
+                    return false;
+                }
+                throw e;
+            } finally {
+                removeQuietly(tmp);
+            }
+        };
+        const readRaw = (target) => {
+            try {
+                return String(fsys.readFileSync(target, 'utf8')).trim();
+            } catch (e) {
+                if (e.code === 'ENOENT') {
+                    return null;
+                }
                 throw e;
             }
-            let raw = readLockRaw(lockPath);
-            let holder = parseHolder(raw);
-            for (let attempt = 0; (!Number.isInteger(holder) || holder <= 0) && attempt < 3; attempt += 1) {
-                wait(10);
-                raw = readLockRaw(lockPath);
-                holder = parseHolder(raw);
+        };
+        // An empty or unparsable lock may be a writer between its create and its write (versions before #167 wrote
+        // in two steps): read it again after a short bounded wait before judging it.
+        const readSettled = () => {
+            let raw = readRaw(lockPath);
+            for (let i = 0; raw !== null && !(parseInt(raw, 10) > 0) && i < 3; i += 1) {
+                sleep(10);
+                raw = readRaw(lockPath);
             }
-            if (isLiveOther(holder)) {
-                throw inUseError(holder);
+            return raw;
+        };
+        const takeoverPath = `${lockPath}.takeover`;
+        let acquired = false;
+        for (let attempt = 0; !acquired && attempt < 4; attempt += 1) {
+            if (publish(lockPath)) {
+                acquired = true;
+                break;
             }
-            const stalePath = `${lockPath}.stale.${pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+            const seen = readSettled();
+            if (seen === null) {
+                continue; // released meanwhile: try to create it again
+            }
+            const holder = parseInt(seen, 10);
+            if (Number.isInteger(holder) && holder > 0 && holder !== pid && alive(holder)) {
+                throw new Error(`the risk state file ${resolved} is in use by process ${holder}` +
+                    ` (lock ${lockPath}); run one engine per state file`);
+            }
+            // A stale lock is removed only by the process that holds `<lock>.takeover`, and only while it still
+            // holds what was judged stale. A lock is never replaced in place: a fresh one appears only through
+            // publish, which fails if any lock exists. So two takers cannot both win, and a live lock created
+            // meanwhile is never removed.
+            if (!publish(takeoverPath)) {
+                sleep(10);
+                continue;
+            }
             try {
-                fsys.renameSync(lockPath, stalePath);
-            } catch (re) {
-                if (re.code === 'ENOENT') {
-                    throw new Error(`the risk state file ${resolved} lock ${lockPath} was already taken by another process`);
+                if (readRaw(lockPath) === seen) {
+                    fsys.unlinkSync(lockPath);
+                    acquired = publish(lockPath); // false: another process created it after the unlink
                 }
-                throw re;
+            } finally {
+                removeQuietly(takeoverPath);
             }
-            const movedRaw = readLockRaw(stalePath);
-            const movedHolder = parseHolder(movedRaw);
-            if (movedRaw !== raw && isLiveOther(movedHolder)) {
-                fsys.renameSync(stalePath, lockPath);
-                throw inUseError(movedHolder);
-            }
-            try {
-                fsys.unlinkSync(stalePath);
-            } catch (ue) {
-                // already removed
-            }
-            try {
-                fsys.writeFileSync(lockPath, String(pid), {flag: 'wx', mode: 0o600});
-            } catch (we) {
-                if (we.code === 'EEXIST') {
-                    throw new Error(`the risk state file ${resolved} lock ${lockPath} was already taken by another process`);
-                }
-                throw we;
-            }
+        }
+        if (!acquired) {
+            const taker = readRaw(takeoverPath);
+            throw new Error(`could not take the lock ${lockPath} of the risk state file ${resolved}` +
+                (taker === null ? '; try again' : `: a takeover is in progress or was interrupted (${takeoverPath}` +
+                    ` names process ${taker}); if no engine runs, remove that file by hand`));
         }
         locked = true;
         held.add(lockPath);

@@ -129,6 +129,18 @@ own id that this process does not hold (a container restarted with the same proc
 to an unrelated running process refuses the start; remove that lock file by hand only after checking no engine runs.
 Backtests and tests keep the state in memory.
 
+How the lock is taken (#167). The process id is written to a private temporary file, which is then hard-linked to
+`<file>.lock`. A link fails when the target exists, on any POSIX file system (a Docker named volume, a bind-mounted
+host directory, the overlay writable layer), so exactly one process creates the lock and it is never seen empty. A
+file system without hard links refuses the start with the link error. A lock that is empty or not a number (left by
+a version before #167, which wrote it in two steps) is read again three times, 10 ms apart, before it is judged. A
+stale lock is removed only by the process that creates `<file>.lock.takeover` (the same way), and only while the lock
+still holds what it judged stale; it then creates a new lock like any other process. So two processes that see the
+same stale lock cannot both take it, and a lock created meanwhile is never removed. A `.takeover` file lives for
+microseconds. If a process dies inside that window, the file stays and every start that finds a stale lock refuses
+and names it: check that no engine runs, then remove it by hand. A crash between writing the temporary file and
+removing it can leave a `<file>.lock.<id>.<time>.<random>.tmp` file; it is never read and can be deleted.
+
 **Keep it on persistent storage.** Deleting the file, pointing `RISK_STATE_FILE` somewhere new, or keeping it on a
 container's writable layer (lost when the container is recreated) starts the engine with no halt, no high-water mark,
 no daily baseline and no loss streak: start-up cannot tell a first run from a lost file. In a container, put the file
