@@ -115,7 +115,7 @@ Why normalise some and refuse the rest: a manifest path is something the user mu
 
 Verification does not reject a record that already holds a path: version 1 lines made by older code must still verify, or the chain would break for everyone. `npm run eval:trials` finds them instead (`local paths: ...`, exit 1), and a test fails if a committed record holds one.
 
-A path is recognised only where it starts a word: after the start of the text, white space, a quote, a bracket, or one of `= , : ; | > & * ! #`. A path glued to letters (`path/home/a/b`) reads as a relative path. A path that holds a space is cut at the space when it is redacted, so keep paths without spaces in free text.
+A path is recognised only where it starts a word: after the start of the text, white space, a quote, a bracket, or one of `= , : ; | > & * ! #`. A home directory glued to one plain word before it (`path/home/a/b`, `opened/Users/a/b`, `x/root/a`) is treated as a local path: it is refused, or redacted in free text. A path with more before it (`docs/api/home/x`) or a URL (`https://host/home/x`) is not. A space belongs to a path when the next word holds a `/` or `\` and does not start another path, so `/Users/Jane Doe/x.csv` is redacted whole. The limit: a word after a space that holds no later `/` or `\` is not taken as part of the path, so `/Users/Jane Doe: denied` is redacted to `<local-path> Doe: denied`. Keep paths without spaces in free text, and expect a word next to a redacted path to be redacted with it when it holds a `/`.
 
 ## Amending the ledger
 
@@ -220,6 +220,10 @@ npm run eval:amend -- --file eval/amendments/<name>.json --writer amend-<name>  
 ```
 
 The table has an `amended` column (true for an amend record, whose `status` is `amended`), and `added_by`, `amend_source` and `amend_unknown` (the fields it marks unknown) at the end. For an amended row `purpose` is the reason, `started_at` is when the record was written, and every metric is empty.
+
+The last column is `amend_duplicate_of`: for an amended row whose facts equal those of an earlier amend record it holds that record's trial id (a likely duplicate, still counted), and it is empty for every other row.
+
+**CSV output.** In `--table csv` a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets one leading apostrophe (`'`), so a spreadsheet shows it and does not run it as a formula. This covers free text such as `purpose`, `error` and an amend `reason`. A number is written as it is, so a negative `mean_r` stays a number. A program that reads the CSV back strips exactly one leading `'` from such a cell. `--table json` is not changed.
 
 `eval:trials` exits 1 when any chain does not verify, when a file does not extend its reference copy, when a run folder has a result the ledger does not know, or when a record holds a local path (older code made them; it names the line).
 
