@@ -729,7 +729,8 @@ function summaryTable(trials) {
 
 const csvCell = (v) => {
     if (v === null || v === undefined) return '';
-    const text = String(v);
+    let text = String(v);
+    if (typeof v === 'string' && /^[=+\-@]/.test(text)) text = `'${text}`;
     return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
