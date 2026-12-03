@@ -777,11 +777,15 @@ describe('the choke point: every placement path asks the risk limits first', () 
 
     // Each path, with a halt in force: nothing is placed
     const PATHS = [
-        ['queued limit entry', async (tl) => {
+        ['queued limit entry', async (tl, x) => {
+            // Above the entry: price exactly on it is a missed limit entry (#179)
+            x.price = 10050;
             tl.ordersQueue.set(UID, buyBracket(tl));
             await tl.placeQueuedBracketOrders();
         }],
-        ['queued stop-market entry (price between stop and entry)', async (tl, x) => {
+        ['queued stop-market entry (legacy exit rules, price between stop and entry)', async (tl, x) => {
+            // Only exitRules 'legacy' (backtest comparison) still converts an entry inside the zone (#179)
+            tl.params.exitRules = 'legacy';
             x.price = 9950;
             tl.ordersQueue.set(UID, buyBracket(tl));
             await tl.placeQueuedBracketOrders();
@@ -806,7 +810,7 @@ describe('the choke point: every placement path asks the risk limits first', () 
             await tl.handleOrderUpdates([{label: UID2 + '|entry', order_state: 'cancelled', filled_amount: 0,
                 direction: 'buy'}]);
             expect(tl.activeBracket).toBeNull();
-            x.price = 10000;
+            x.price = 10050;
             x.placeOrder.mockClear();
             tl.queueOrder(buyBracket(tl), 1700000000, 1700000100);
             await tl.placeQueuedBracketOrders();
@@ -818,6 +822,21 @@ describe('the choke point: every placement path asks the risk limits first', () 
         const tl = engine(x, {missedEntryFraction: 1 / 3});
         await run(tl, x);
         expect(entriesPlaced(x)).toHaveLength(1);
+    });
+
+    test.each([false, true])('a limit entry missed in the zone (#179) sends nothing, halted: %s', async (halted) => {
+        const x = exchange();
+        const tl = engine(x);
+        if (halted) {
+            tl.riskLimits.halt('test', 'x', 'y');
+        }
+        x.price = 9950;
+        tl.ordersQueue.set(UID, buyBracket(tl));
+        await tl.placeQueuedBracketOrders();
+        expect(x.placeOrder).not.toHaveBeenCalled();
+        expect(tl.ordersQueue.has(UID)).toBe(false);
+        expect(tl.activeBracket).toBeNull();
+        expect(tl.riskLimits.isHalted()).toBe(halted);
     });
 
     test.each(PATHS)('%s: nothing placed while halted', async (name, run) => {
@@ -1197,7 +1216,8 @@ describe('backtest replays', () => {
     }, 120000);
 
     test('the drawdown stop halts and no entry is placed after it, to the end of the replay', async () => {
-        const {result, alerts, entryOrders, entryFills} = await replay({maxDrawdownPct: 0.03,
+        // 2%: since #179 (no stop-market entries from inside the zone) this replay's drawdown stays under 3%
+        const {result, alerts, entryOrders, entryFills} = await replay({maxDrawdownPct: 0.02,
             maxDailyLossPct: 0.2, lossStreakLimit: 100});
         const trip = alerts.find((a) => a.limit === 'drawdown');
         expect(trip).toBeDefined();
@@ -1358,6 +1378,8 @@ describe('round 1 fixes: equity, the state file, the engine layer', () => {
         const tl = engine(x, {}, {clock});
         expect(await tl.placeBracketOrder(UID, buyBracket(tl))).toBe(false);
         expect(x.placeOrder).not.toHaveBeenCalled();
+        // Above the entry: price exactly on it is a missed limit entry (#179)
+        x.price = 10050;
         tl.ordersQueue.set(UID, buyBracket(tl));
         await tl.placeQueuedBracketOrders();
         expect(x.refreshAccountIfOlderThan).toHaveBeenCalled();
@@ -1465,5 +1487,122 @@ describe('TradeManager host contract', () => {
             expect(typeof TradeManager.prototype[name]).toBe('function');
             expect(typeof TradingLogic.prototype[name]).toBe('function');
         }
+    });
+});
+
+describe('atomic stale-lock takeover (#167)', () => {
+    function makeMemFs(initial = {}) {
+        const files = new Map(Object.entries(initial));
+        return {
+            files,
+            existsSync: (f) => files.has(f),
+            readFileSync: (f) => {
+                if (!files.has(f)) {
+                    const err = new Error(`ENOENT: ${f}`);
+                    err.code = 'ENOENT';
+                    throw err;
+                }
+                return files.get(f);
+            },
+            writeFileSync: (f, data, opts = {}) => {
+                if (opts && opts.flag === 'wx' && files.has(f)) {
+                    const err = new Error(`EEXIST: ${f}`);
+                    err.code = 'EEXIST';
+                    throw err;
+                }
+                files.set(f, String(data));
+            },
+            renameSync: (from, to) => {
+                if (!files.has(from)) {
+                    const err = new Error(`ENOENT: ${from}`);
+                    err.code = 'ENOENT';
+                    throw err;
+                }
+                files.set(to, files.get(from));
+                files.delete(from);
+            },
+            unlinkSync: (f) => {
+                if (!files.has(f)) {
+                    const err = new Error(`ENOENT: ${f}`);
+                    err.code = 'ENOENT';
+                    throw err;
+                }
+                files.delete(f);
+            }
+        };
+    }
+
+    test('concurrent stale-lock takeover allows only one winner', () => {
+        const file = path.join(tmpDir(), 'risk-state.json');
+        const lockPath = `${file}.lock`;
+        const memFs = makeMemFs({[lockPath]: '99999'});
+        let reads = 0;
+        const origRead = memFs.readFileSync;
+        memFs.readFileSync = (f, enc) => {
+            const val = origRead(f, enc);
+            reads += 1;
+            // Interleave: right after process A reads the stale pid, process B completes its takeover
+            if (reads === 1) {
+                rl.fileStore(file, {
+                    lock: true,
+                    pid: 222,
+                    isAlive: (p) => p === 222,
+                    heldLocks: new Set(),
+                    fs: memFs,
+                    wait: () => {}
+                });
+            }
+            return val;
+        };
+        // Process A saw the stale pid before process B took over; A must not overwrite B's live lock
+        expect(() => rl.fileStore(file, {
+            lock: true,
+            pid: 111,
+            isAlive: (p) => p === 222,
+            heldLocks: new Set(),
+            fs: memFs,
+            wait: () => {}
+        })).toThrow(/in use|already/i);
+        expect(memFs.files.get(lockPath)).toBe('222');
+    });
+
+    test('an initially empty lock file populated by a live creator during bounded re-reads refuses takeover', () => {
+        const file = path.join(tmpDir(), 'risk-state.json');
+        const lockPath = `${file}.lock`;
+        const memFs = makeMemFs({[lockPath]: ''});
+        let waits = 0;
+        expect(() => rl.fileStore(file, {
+            lock: true,
+            pid: 333,
+            isAlive: (p) => p === 444,
+            heldLocks: new Set(),
+            fs: memFs,
+            wait: () => {
+                waits += 1;
+                if (waits === 2) {
+                    memFs.files.set(lockPath, '444');
+                }
+            }
+        })).toThrow(/in use by process 444/);
+        expect(waits).toBeGreaterThanOrEqual(2);
+        expect(memFs.files.get(lockPath)).toBe('444');
+    });
+
+    test('an empty lock file that stays empty after bounded re-reads is taken over atomically', () => {
+        const file = path.join(tmpDir(), 'risk-state.json');
+        const lockPath = `${file}.lock`;
+        const memFs = makeMemFs({[lockPath]: ''});
+        let waits = 0;
+        const store = rl.fileStore(file, {
+            lock: true,
+            pid: 555,
+            isAlive: () => false,
+            heldLocks: new Set(),
+            fs: memFs,
+            wait: () => { waits += 1; }
+        });
+        expect(waits).toBeGreaterThan(0);
+        expect(memFs.files.get(lockPath)).toBe('555');
+        store.release();
     });
 });
