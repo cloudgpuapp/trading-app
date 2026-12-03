@@ -953,3 +953,19 @@ describe('the committed ledger', () => {
             fs.readdirSync(trials.DEFAULT_TRIALS_DIR).some(f => f.endsWith('.jsonl'))).toBe(true);
     });
 });
+
+describe('CSV formula cell neutralisation (#171)', () => {
+    test('prefixes string cells starting with =, +, -, or @ with a single quote while preserving negative numbers', () => {
+        const csv = trials.tableToCsv([
+            {run_id: 'r1', purpose: '=CMD|"/C calc"!A0', mean_r: -1.5},
+            {run_id: 'r2', purpose: '-2+3', mean_r: 2.5},
+            {run_id: 'r3', purpose: '+SUM(A1:A2)', mean_r: 0},
+            {run_id: 'r4', purpose: '@HYPERLINK("http://x")', mean_r: 0}
+        ]);
+        expect(csv).toContain("'=CMD|");
+        expect(csv).toContain(',-1.5,');
+        expect(csv).toContain("'-2+3");
+        expect(csv).toContain("'+SUM(A1:A2)");
+        expect(csv).toContain("'@HYPERLINK");
+    });
+});
