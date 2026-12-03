@@ -45,6 +45,19 @@ jobs:
           DERIBIT_TEST_KEY: ${{ github.event_name == 'push' && secrets.DERIBIT_TEST_KEY || '' }}
           DERIBIT_TEST_SECRET: ${{ github.event_name == 'push' && secrets.DERIBIT_TEST_SECRET || '' }}
         run: npm test
+      - name: Show lcov branch records
+        # Codecov reads branches from the BRDA lines. Print how many there are, so a run that wrote none is visible.
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f coverage/lcov.info ]; then
+            n=$(grep -c '^BRDA:' coverage/lcov.info || true)
+            echo "lcov BRDA lines: ${n}"
+            if [ "${n:-0}" -eq 0 ]; then
+              echo "::warning::coverage/lcov.info holds no BRDA lines, so Codecov gets no branch data"
+            fi
+          else
+            echo "::warning::coverage/lcov.info was not written"
+          fi
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() && hashFiles('coverage/lcov.info') != '' }}
         uses: codecov/codecov-action@5975040f7f7d40edaff8d784b576fd65ae95c073 # v5.5.5
