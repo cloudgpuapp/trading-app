@@ -287,7 +287,8 @@ class RiskLimits {
      * @param {function(): (string|null)} [o.killSwitch] - default: never set
      * @param {function(Object): void} [o.onAlert] - called with every alert; errors in it are ignored
      */
-    constructor({clock, params, store = memoryStore(), killSwitch = () => null, onAlert = null} = {}) {
+    constructor({clock, params, store = memoryStore(), killSwitch = () => null, onAlert = null,
+        monotonicClock = null, maxClockJumpMs = 3600 * 1000} = {}) {
         if (!clock || typeof clock.now !== 'function') {
             throw new TypeError('RiskLimits: clock must have a now() method');
         }
@@ -295,6 +296,9 @@ class RiskLimits {
             throw new TypeError('RiskLimits: onAlert must be a function');
         }
         this.clock = clock;
+        this.monotonicClock = monotonicClock;
+        this.maxClockJumpMs = maxClockJumpMs;
+        this._clockAnchor = monotonicClock ? {wall: clock.now(), mono: monotonicClock.now()} : null;
         this.params = params;
         this.store = store;
         this.killSwitch = killSwitch;
@@ -437,6 +441,15 @@ class RiskLimits {
         const p = this.params;
         const s = this.state;
         let changed = false;
+        if (this._clockAnchor && this.monotonicClock) {
+            const wallElapsed = now - this._clockAnchor.wall;
+            const monoElapsed = this.monotonicClock.now() - this._clockAnchor.mono;
+            if (wallElapsed - monoElapsed > this.maxClockJumpMs) {
+                this.halt('clock-skew', new Date(now).toISOString(), `max jump ${this.maxClockJumpMs}ms`,
+                    'the wall clock jumped forward relative to the monotonic clock');
+                return;
+            }
+        }
         const day = tradingDayStart(now, p.dayStartHourUtc);
         if (s.dayStart !== null && s.dayStart - day > DAY_MS) {
             // The saved trading day is more than a day ahead of the clock: the clock jumped forward once (and the
