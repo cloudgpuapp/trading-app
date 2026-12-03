@@ -125,7 +125,7 @@ describe('daily loss limit (pause)', () => {
         expect(r.entryRefusal(OPEN) !== null).toBe(paused);
         if (paused) {
             expect(r.entryRefusal(OPEN)).toMatch(/daily loss limit/);
-            expect(r.isHalted()).toBe(false);
+            expect(r.state.halt).toBeNull();
         }
     });
 
@@ -151,7 +151,7 @@ describe('daily loss limit (pause)', () => {
         r.observeEquity(96);
         expect(r.getState().dayStartEquity).toBe(100);
         expect(r.entryRefusal(OPEN)).toMatch(/daily loss/);
-        expect(r.isHalted()).toBe(false);
+        expect(r.state.halt).toBeNull();
     });
 
     test('a saved trading day over a day ahead of the clock halts (clock-skew); one day back does not', () => {
@@ -159,7 +159,7 @@ describe('daily loss limit (pause)', () => {
         r.observeEquity(100);
         clock.t -= DAY;
         r.observeEquity(100);
-        expect(r.isHalted()).toBe(false);
+        expect(r.state.halt).toBeNull();
         clock.t -= DAY;
         r.observeEquity(100);
         expect(r.getHalt()).toMatchObject({limit: 'clock-skew'});
@@ -190,7 +190,7 @@ describe('daily loss limit (pause)', () => {
         const {r} = limits({}, {onAlert: () => { throw new Error('notifier down'); }});
         r.observeEquity(100);
         expect(() => r.observeEquity(90)).not.toThrow();
-        expect(r.isHalted()).toBe(false);
+        expect(r.state.halt).toBeNull();
         expect(r.entryRefusal(OPEN)).toMatch(/daily loss/);
     });
 });
@@ -219,7 +219,7 @@ describe('drawdown stop (halt)', () => {
         r.observeEquity(80);
         clock.t += 10 * DAY;
         r.observeEquity(200);
-        expect(r.isHalted()).toBe(true);
+        expect(r.state.halt).not.toBeNull();
     });
 });
 
@@ -305,7 +305,7 @@ describe('engine health limits', () => {
             r.recordHandlerError('bar:1');
             clock.t += DEFAULT_PARAMS.handlerErrorWindowMs / 4;
         }
-        expect(r.isHalted()).toBe(false);
+        expect(r.state.halt).toBeNull();
     });
 
     test('closes and cancels count apart: a working cancel never hides failing closes', () => {
@@ -315,7 +315,7 @@ describe('engine health limits', () => {
             r.recordCloseResult(false, 'close', 'close');
         }
         expect(r.getFailedCloses()).toEqual({close: 4, cancel: 0});
-        expect(r.isHalted()).toBe(false);
+        expect(r.state.halt).toBeNull();
         r.recordCloseResult(false, 'close', 'close');
         expect(r.getHalt()).toMatchObject({limit: 'failed-closes'});
     });
@@ -434,7 +434,7 @@ describe('persistence across a restart', () => {
         ['a halt without a limit', Object.assign(rl.freshState(), {halt: {}})]
     ])('a state with %s halts', (name, state) => {
         const {r} = limits({}, {store: rl.memoryStore(state)});
-        expect(r.isHalted()).toBe(true);
+        expect(r.state.halt).not.toBeNull();
     });
 
     test('a state that cannot be written halts in memory and says so', () => {
@@ -506,7 +506,7 @@ describe('clearing a halt (the operator step)', () => {
         expect(state).toMatchObject({halt: null, clearedBy: 'Owner', clearedAt: T + HOUR, highWater: 100,
             lastHalt: {limit: 'drawdown'}});
         const {r} = limits({}, {store: rl.fileStore(file)});
-        expect(r.isHalted()).toBe(false);
+        expect(r.state.halt).toBeNull();
     });
 
     test('--reset-high-water starts the mark again from the next equity reading', () => {
@@ -777,11 +777,15 @@ describe('the choke point: every placement path asks the risk limits first', () 
 
     // Each path, with a halt in force: nothing is placed
     const PATHS = [
-        ['queued limit entry', async (tl) => {
+        ['queued limit entry', async (tl, x) => {
+            // Above the entry: price exactly on it is a missed limit entry (#179)
+            x.price = 10050;
             tl.ordersQueue.set(UID, buyBracket(tl));
             await tl.placeQueuedBracketOrders();
         }],
-        ['queued stop-market entry (price between stop and entry)', async (tl, x) => {
+        ['queued stop-market entry (legacy exit rules, price between stop and entry)', async (tl, x) => {
+            // Only exitRules 'legacy' (backtest comparison) still converts an entry inside the zone (#179)
+            tl.params.exitRules = 'legacy';
             x.price = 9950;
             tl.ordersQueue.set(UID, buyBracket(tl));
             await tl.placeQueuedBracketOrders();
@@ -806,7 +810,7 @@ describe('the choke point: every placement path asks the risk limits first', () 
             await tl.handleOrderUpdates([{label: UID2 + '|entry', order_state: 'cancelled', filled_amount: 0,
                 direction: 'buy'}]);
             expect(tl.activeBracket).toBeNull();
-            x.price = 10000;
+            x.price = 10050;
             x.placeOrder.mockClear();
             tl.queueOrder(buyBracket(tl), 1700000000, 1700000100);
             await tl.placeQueuedBracketOrders();
@@ -818,6 +822,21 @@ describe('the choke point: every placement path asks the risk limits first', () 
         const tl = engine(x, {missedEntryFraction: 1 / 3});
         await run(tl, x);
         expect(entriesPlaced(x)).toHaveLength(1);
+    });
+
+    test.each([false, true])('a limit entry missed in the zone (#179) sends nothing, halted: %s', async (halted) => {
+        const x = exchange();
+        const tl = engine(x);
+        if (halted) {
+            tl.riskLimits.halt('test', 'x', 'y');
+        }
+        x.price = 9950;
+        tl.ordersQueue.set(UID, buyBracket(tl));
+        await tl.placeQueuedBracketOrders();
+        expect(x.placeOrder).not.toHaveBeenCalled();
+        expect(tl.ordersQueue.has(UID)).toBe(false);
+        expect(tl.activeBracket).toBeNull();
+        expect(tl.riskLimits.isHalted()).toBe(halted);
     });
 
     test.each(PATHS)('%s: nothing placed while halted', async (name, run) => {
@@ -1197,7 +1216,8 @@ describe('backtest replays', () => {
     }, 120000);
 
     test('the drawdown stop halts and no entry is placed after it, to the end of the replay', async () => {
-        const {result, alerts, entryOrders, entryFills} = await replay({maxDrawdownPct: 0.03,
+        // 2%: since #179 (no stop-market entries from inside the zone) this replay's drawdown stays under 3%
+        const {result, alerts, entryOrders, entryFills} = await replay({maxDrawdownPct: 0.02,
             maxDailyLossPct: 0.2, lossStreakLimit: 100});
         const trip = alerts.find((a) => a.limit === 'drawdown');
         expect(trip).toBeDefined();
@@ -1358,6 +1378,8 @@ describe('round 1 fixes: equity, the state file, the engine layer', () => {
         const tl = engine(x, {}, {clock});
         expect(await tl.placeBracketOrder(UID, buyBracket(tl))).toBe(false);
         expect(x.placeOrder).not.toHaveBeenCalled();
+        // Above the entry: price exactly on it is a missed limit entry (#179)
+        x.price = 10050;
         tl.ordersQueue.set(UID, buyBracket(tl));
         await tl.placeQueuedBracketOrders();
         expect(x.refreshAccountIfOlderThan).toHaveBeenCalled();
@@ -1465,5 +1487,37 @@ describe('TradeManager host contract', () => {
             expect(typeof TradeManager.prototype[name]).toBe('function');
             expect(typeof TradingLogic.prototype[name]).toBe('function');
         }
+    });
+});
+
+describe('in-process forward clock jump detection (#168)', () => {
+    test('halts with clock-skew when wall clock jumps forward relative to monotonic clock across a day boundary', () => {
+        let wall = T;
+        let mono = 1000;
+        const clock = {now: () => wall};
+        const monotonicClock = {now: () => mono};
+        const r = new rl.RiskLimits({clock, monotonicClock, params: {dayStartHourUtc: 8, maxDailyLossPct: 0.03, maxDrawdownPct: 0.15}, store: rl.memoryStore()});
+        r.observeEquity(100);
+        r.observeEquity(96); // triggers 3% daily loss pause
+        expect(r.state.dailyPausedDay).not.toBeNull();
+        // Host wall clock jumps forward by 12 hours while only 5 seconds elapsed monotonically
+        wall += 12 * 3600 * 1000;
+        mono += 5000;
+        r.observeEquity(96);
+        expect(r.state.halt).not.toBeNull();
+        expect(r.state.halt.limit).toBe('clock-skew');
+    });
+
+    test('does not halt when wall clock and monotonic clock advance together', () => {
+        let wall = T;
+        let mono = 1000;
+        const clock = {now: () => wall};
+        const monotonicClock = {now: () => mono};
+        const r = new rl.RiskLimits({clock, monotonicClock, params: {dayStartHourUtc: 8, maxDailyLossPct: 0.03, maxDrawdownPct: 0.15}, store: rl.memoryStore()});
+        r.observeEquity(100);
+        wall += 24 * 3600 * 1000;
+        mono += 24 * 3600 * 1000;
+        r.observeEquity(100);
+        expect(r.state.halt).toBeNull();
     });
 });
